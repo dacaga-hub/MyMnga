@@ -4,7 +4,7 @@ import type { Chapter } from '../types'
 export async function getChaptersByManga(mangaId: number): Promise<Chapter[]> {
   const db = await getDb()
   return await db.select(
-    'SELECT * FROM chapters WHERE manga_id = ? ORDER BY number ASC',
+    'SELECT * FROM chapters WHERE manga_id = ? ORDER BY number ASC, id ASC',
     [mangaId]
   )
 }
@@ -42,11 +42,11 @@ export async function deleteChaptersByManga(mangaId: number): Promise<void> {
   await db.execute('DELETE FROM chapters WHERE manga_id = ?', [mangaId])
 }
 
-export async function getNextChapter(mangaId: number, currentNumber: number): Promise<Chapter | null> {
+export async function getNextChapter(current: Chapter): Promise<Chapter | null> {
   const db = await getDb()
   const results = await db.select<Chapter[]>(
-    'SELECT * FROM chapters WHERE manga_id = ? AND number > ? ORDER BY number ASC LIMIT 1',
-    [mangaId, currentNumber]
+    'SELECT * FROM chapters WHERE manga_id = ? AND (number > ? OR (number = ? AND id > ?)) ORDER BY number ASC, id ASC LIMIT 1',
+    [current.manga_id, current.number, current.number, current.id]
   )
   return results[0] ?? null
 }

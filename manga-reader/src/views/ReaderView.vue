@@ -96,6 +96,9 @@
   const doublePage = ref(false)
   const chapter = ref<Chapter | null>(null)
 
+  // Identifies the latest load, so an older one that finishes late is ignored
+  let loadId = 0
+
   watch(
     () => route.params.chapterId,
     () => loadChapter(),
@@ -103,49 +106,73 @@
   )
 
   async function loadChapter() {
-    const chapterId = Number(route.params.chapterId)
-    chapter.value = await getChapterById(chapterId)
-    if (!chapter.value) return
+    const currentLoad = ++loadId
+    chapter.value = null
+    pages.value = []
+    currentPage.value = 1
 
-    const entries = await readDir(chapter.value.folder_path)
+    // The param disappears when leaving the reader
+    if (!route.params.chapterId) return
 
-    const images = entries
-      .filter(e => e.name && /\.(jpg|jpeg|png|webp)$/i.test(e.name))
-      .sort((a, b) => a.name!.localeCompare(b.name!))
+    let loaded: Chapter | null = null
+    try {
+      loaded = await getChapterById(Number(route.params.chapterId))
+      if (currentLoad !== loadId || !loaded) return
 
-    pages.value = images.map(img =>
-      convertFileSrc(`${chapter.value!.folder_path}/${img.name}`)
-    )
+      const folder = loaded.folder_path
+      const entries = await readDir(folder)
+      if (currentLoad !== loadId) return
 
-    const saved = chapter.value.last_page
-    if (saved > 0 && saved <= pages.value.length) {
-      currentPage.value = saved
-    } else {
-      currentPage.value = 1
+      pages.value = entries
+        .filter(e => e.name && /\.(jpg|jpeg|png|webp)$/i.test(e.name))
+        .sort((a, b) => a.name!.localeCompare(b.name!))
+        .map(img => convertFileSrc(`${folder}/${img.name}`))
+
+      // Finished chapters start over; unfinished ones resume
+      const saved = loaded.last_page
+      if (!loaded.read && saved > 0 && saved <= pages.value.length) {
+        currentPage.value = saved
+      }
+      chapter.value = loaded
+
+      // A single page is finished on opening: there is no page turn to save it
+      if (pages.value.length === 1) saveProgress()
+    } catch (err) {
+      if (currentLoad !== loadId) return
+      console.error('Chapter load error:', err)
+      // Keep the title and NEXT CHAPTER usable; with no pages nothing is saved
+      chapter.value = loaded
+      await message(`Could not open this chapter.\n${err}`, { title: 'Reader error', kind: 'error' })
     }
   }
 
   function nextPage() {
-    if (currentPage.value < pages.value.length) currentPage.value++
+    goToPage(currentPage.value + 1)
   }
 
   function prevPage() {
-    if (currentPage.value > 1) currentPage.value--
+    goToPage(currentPage.value - 1)
+  }
+
+  function goToPage(page: number) {
+    if (page < 1 || page > pages.value.length) return
+    currentPage.value = page
+    saveProgress()
+  }
+
+  function saveProgress() {
+    if (!chapter.value || !pages.value.length) return
+    const isRead = currentPage.value >= pages.value.length
+    updateChapterProgress(chapter.value.id!, currentPage.value, isRead)
   }
 
   function toggleGrid() {}
 
-  watch(currentPage, (page) => {
-  if (chapter.value) {
-    const isRead = page >= pages.value.length
-    updateChapterProgress(chapter.value.id!, page, isRead)
-  }
-})
   async function goToNextChapter() {
     console.log('NEXT clicked', chapter.value)
     if (!chapter.value) return
 
-    const next = await getNextChapter(chapter.value.manga_id, chapter.value.number)
+    const next = await getNextChapter(chapter.value)
     console.log('NEXT chapter result y algo mas:', next)
 
     if (next) {

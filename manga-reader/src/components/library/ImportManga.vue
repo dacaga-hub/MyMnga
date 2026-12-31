@@ -42,7 +42,9 @@ async function selectFolder() {
     )
     const coverPath = coverEntry ? `${mangaPath}/${coverEntry.name}` : undefined
 
-    const chapterFolders = entries.filter(e => e.name && /chapter/i.test(e.name))
+    const chapterFolders = entries
+      .filter(e => e.name && /chapter/i.test(e.name))
+      .sort((a, b) => a.name!.localeCompare(b.name!, undefined, { numeric: true }))
 
     const mangaId = await store.addManga({
       title,
@@ -51,7 +53,9 @@ async function selectFolder() {
     })
 
     for (const folder of chapterFolders) {
-      const match = folder.name!.match(/(\d+(\.\d+)?)/)
+      // Prefer the number after "chapter", so "Vol 1 Chapter 3" is 3
+      const match = folder.name!.match(/chapters?[\s._#-]*(\d+(\.\d+)?)/i)
+        ?? folder.name!.match(/(\d+(\.\d+)?)/)
       const number = match ? parseFloat(match[1]) : 0
       await store.addChapter({
         manga_id: mangaId,
